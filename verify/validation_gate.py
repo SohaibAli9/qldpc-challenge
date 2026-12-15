@@ -500,6 +500,65 @@ def _golden_path(slug):
     return os.path.join(GOLDEN_DIR, slug + ".json")
 
 
+def _is_gate_check(label):
+    """True for the check labels a verified transversal-gate block adds."""
+    if label == "transversal_logicals_valid":
+        return True
+    if not isinstance(label, str) or not label.startswith("gate_"):
+        return False
+    rest = label[len("gate_") :]
+    idx, sep, tail = rest.partition("_")
+    return bool(sep) and idx.isdigit() and tail in ("preserves_stabilizers", "logical_action")
+
+
+def _gate_only_addition(golden_report, rep):
+    """True iff rep differs from golden_report only by adding verified
+    transversal-gate claims and their checks.
+
+    Reproduction goldens certify the code verdict. Adding verified gate facts
+    to an entry (issue #11082) appends gate checks and increments the
+    computed.transversal_gates list, so a code submission cannot update the
+    golden in the same PR without mixing untrusted code and verifier-critical
+    files. This accepts that exact shape: all old checks remain byte-identical,
+    every added check is a passing gate check, every other computed/fingerprint
+    field is unchanged, and the computed gate list only grows with verified
+    entries. Anything else -- including a verifier change on unchanged bytes --
+    stays a failure.
+    """
+    if not isinstance(golden_report, dict) or not isinstance(rep, dict):
+        return False
+    if not rep.get("ok"):
+        return False
+    for key in (set(golden_report) | set(rep)) - {"checks", "computed"}:
+        if golden_report.get(key) != rep.get(key):
+            return False
+    old_checks = golden_report.get("checks")
+    new_checks = rep.get("checks")
+    if not isinstance(old_checks, list) or not isinstance(new_checks, list):
+        return False
+    if len(new_checks) <= len(old_checks) or new_checks[: len(old_checks)] != old_checks:
+        return False
+    added = new_checks[len(old_checks) :]
+    if not all(_is_gate_check(c.get("check")) and c.get("ok") for c in added if isinstance(c, dict)):
+        return False
+    if not all(isinstance(c, dict) for c in added):
+        return False
+    old_comp = golden_report.get("computed") or {}
+    new_comp = rep.get("computed") or {}
+    if not isinstance(old_comp, dict) or not isinstance(new_comp, dict):
+        return False
+    for key in (set(old_comp) | set(new_comp)) - {"transversal_gates"}:
+        if old_comp.get(key) != new_comp.get(key):
+            return False
+    old_gates = old_comp.get("transversal_gates") or []
+    new_gates = new_comp.get("transversal_gates") or []
+    if not isinstance(old_gates, list) or not isinstance(new_gates, list):
+        return False
+    if len(new_gates) <= len(old_gates) or new_gates[: len(old_gates)] != old_gates:
+        return False
+    return all(isinstance(g, dict) and g.get("verified") for g in new_gates[len(old_gates) :])
+
+
 def run_reproductions(update=False):
     out = []
     for slug in REPRODUCTIONS:
@@ -543,6 +602,17 @@ def run_reproductions(update=False):
                     "detail": "the entry's bytes differ from when the golden verdict was recorded "
                     "and the verdict on them is identical; the next --update-golden "
                     "refreshes the recorded hash",
+                }
+            )
+        elif (not same_bytes) and _gate_only_addition(golden["report"], rep):
+            out.append(
+                {
+                    "slug": slug,
+                    "status": "match_entry_changed",
+                    "ok": True,
+                    "detail": "the entry's bytes differ from when the golden verdict was recorded "
+                    "and the verdict differs only by added verified transversal-gate checks; "
+                    "the code verdict is unchanged",
                 }
             )
         elif same_bytes:
