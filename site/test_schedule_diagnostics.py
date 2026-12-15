@@ -169,7 +169,7 @@ def test_code_page_shows_the_schedule_of_the_committed_circuits(tmp_path):
     assert f"{depth} TICK layers per round" in board
 
     # no contributed_by on this circuit block, so no circuit credit line
-    assert "circuit contributed by" not in page
+    assert "circuit tier credited to" not in page
 
     # the entry without circuits has no schedule section
     with open(tmp_path / "docs" / "codes" / "17-1-7.html", encoding="utf-8") as f:
@@ -219,7 +219,7 @@ def test_code_page_credits_the_circuit_contributor(tmp_path):
     with open(tmp_path / "docs" / "codes" / "72-6-6.html", encoding="utf-8") as f:
         page = f.read()
     credit = (
-        'circuit contributed by <a href="https://github.com/octocat">@octocat</a> and <a href="https://github.com/hubot">@hubot</a>'
+        'circuit tier credited to <a href="https://github.com/octocat">@octocat</a> and <a href="https://github.com/hubot">@hubot</a>'
         " &middot; a &lt;schedule&gt; search &middot; 2026-11-29"
     )
     assert credit in page
